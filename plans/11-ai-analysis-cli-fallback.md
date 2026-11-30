@@ -2,7 +2,7 @@
 
 - 플랜식별자: `EEA656FF` (기존 계획 계승).
 - 출처: [이슈 #11 본문·전체 댓글](https://github.com/sj48695-labs/shotsort/issues/11), 특히 [2026-12-01 PM 지침](https://github.com/sj48695-labs/shotsort/issues/11#issuecomment-7284915934), 사용자 PM 지침.
-- 재검토 완료: **P1~P9 완료 보존 / P10 완료 / P11 미완료**.
+- 재검토 완료: **P1~P9 완료 보존 / P10~P11 완료 (실제 공급자 분류·native는 외부 검증 대기)**.
 - 판단 근거: 최신 댓글은 기존 구현 재작성이 아니라 실제 CLI 지원 증거와 수용 조건 대조를 요구한다. 기존 코드와 브라우저 증거의 소스 해시가 일치하므로 완료 phase를 재개하지 않고 증거 갱신만 추가한다.
 - 기준 코드: `0a35ff9d2f9618e8cca830c1174039cdf987518b`; local HEAD/origin 추적 ref/[Draft PR #13](https://github.com/sj48695-labs/shotsort/pull/13) head 일치. 원격 브랜치는 후속 단계에서 다시 조회한다.
 - 기존 `11-ai-analysis-cli-fallback` 브랜치·현재 worktree만 사용한다. 실행·검증·실패 기록은 [옆 기록 파일](11-ai-analysis-cli-fallback.log.md)에 보존하며 기본 설계 입력으로 읽지 않는다.
@@ -85,7 +85,7 @@
 - 완료: 버전·지원/제외 flag·인증 판정·timeout/응답 fixture와 남은 실제 실행 한계가 근거로 연결됨. 도구 부재를 공급자 성공으로 기록하지 않음.
 - 커밋: `test: [P10] #11 설치 CLI 지원 증거 갱신`.
 
-### Phase 11 — 수용 조건 회귀와 증거 정리 (미완료)
+### Phase 11 (완료) — 수용 조건 회귀와 증거 정리
 
 - 관심사: 기존 동작의 수용 조건 대조. 의존: P10. 예상 5개 파일 이내.
 - 기본 변경: 이 plan의 완료 마커, `plans/11-ai-analysis-cli-fallback.log.md`. 누락 재현 시에만 `tests/test_ai_runtime.py`, `tests/test_cli_ai_contract.py`, `tests/test_app_ai_contract.py` 보강. 제품 결함 수정으로 5개를 넘으면 새 phase를 추가하고 완료 phase는 유지한다.
@@ -105,3 +105,9 @@
 3. mock 성공, 설치본 기능/인증 확인, 실제 공급자 성공, macOS native 확인을 분리한다. 실제 계정/유료 호출 미검증은 숨기지 않는다.
 4. phase 완료 마커와 새 필수 조건은 plan에, 실행·실패·재개 증거는 옆 log에 저장한다. 완료 시 두 파일을 `git add -f`로 함께 보존한다.
 5. 후속 파이프라인이 원격 브랜치·local·PR head·CI SHA를 재조회해 대조한다. 이 /plan 호출과 후속 검증 phase에서 Ready·merge·auto-merge 및 worktree/브랜치 정리는 하지 않는다. Draft 유지.
+
+
+## 남은 외부 검증 조건
+
+- P10/P11 증거 갱신과 회귀 검증은 완료했다. 실제 계정의 Codex 이미지 분류, Claude OCR 텍스트 분류, 동의된 유료 API 분류 및 macOS native 창 검증은 미실행이다. 설치본 help·인증 확인과 fake subprocess/SDK 결과만으로 이슈 전체 완료를 선언하지 않는다.
+- P11에 auto 모드의 CLI 불가→동의·키 충족 시에만 API 요청/미충족 시 로컬, 요청 전 provider/model/method/전송 안내, 24시간 TTL 경계 및 갱신 실패 시 시각 보존 회귀를 추가했다. 실행 증거와 수용 조건 표는 옆 log에 보존한다.

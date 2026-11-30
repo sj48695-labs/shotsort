@@ -86,6 +86,54 @@ class AIRuntimeTest(unittest.TestCase):
         self.assertTrue(result.external_transfer)
         self.assertEqual(result.new, 1)
 
+    def test_auto_without_cli_requires_consent_and_key_before_api_request(self):
+        unavailable = providers.ProviderCapability(available=False)
+        for consent, key in ((True, "sk-synthetic-secret"),
+                             (False, "sk-synthetic-secret"), (True, "")):
+            with self.subTest(consent=consent, has_key=bool(key)):
+                self.conn.execute("DELETE FROM images")
+                engine.set_api_consent("openai", with_image=False, allowed=consent, conn=self.conn)
+                adapter = FakeAdapter()
+                expected_remote = consent and bool(key)
+                events = []
+                def preflight(status):
+                    self.assertEqual(adapter.calls, 0)
+                    events.append((status.actual_provider, status.actual_model,
+                                   status.actual_method, status.external_transfer))
+                with patch.dict("os.environ", {"OPENAI_API_KEY": key}, clear=True), \
+                     patch.object(providers, "probe_codex_cli", return_value=unavailable), \
+                     patch.object(providers, "probe_claude_cli", return_value=unavailable), \
+                     patch.object(providers, "create_provider",
+                                  side_effect=lambda c: adapter if c.is_remote else None) as create, \
+                     patch.object(engine, "ocr", return_value="text"):
+                    result = engine.scan_images(self.root, provider="openai", model="selected",
+                        analysis_mode="auto", consolidate=False, on_execution=preflight)
+                provider = "openai" if expected_remote else "local"
+                method = providers.ExecutionMethod.API if expected_remote else providers.ExecutionMethod.LOCAL
+                model = "selected" if expected_remote else None
+                self.assertEqual(events, [(provider, model, method, expected_remote)])
+                self.assertEqual((result.actual_provider, result.actual_model, result.actual_method),
+                                 (provider, model, method))
+                self.assertEqual(adapter.calls, int(expected_remote))
+                create.assert_called_once()
+                self.assertEqual(create.call_args.args[0].provider, provider)
+                self.assertEqual(result.new, 1)
+                self.assertNotIn("sk-synthetic-secret", str(result))
+                self.assertNotIn("sk-synthetic-secret", "\n".join(self.conn.iterdump()))
+
+    def test_catalog_refresh_after_24_hours_preserves_timestamp_on_failure(self):
+        with patch.object(engine.time, "time", return_value=1000):
+            engine.save_model_catalog("openai", "api", ["saved"], conn=self.conn)
+        with patch.object(providers, "list_api_models", side_effect=RuntimeError("offline")) as fetch:
+            with patch.object(engine.time, "time", return_value=1000 + 86400):
+                self.assertFalse(engine.refresh_model_catalog("openai", "api", conn=self.conn)["stale"])
+                fetch.assert_not_called()
+            with patch.object(engine.time, "time", return_value=1000 + 86401):
+                cached = engine.refresh_model_catalog("openai", "api", conn=self.conn)
+                fetch.assert_called_once()
+                self.assertEqual(cached, {"models": ["saved"], "fetched_at": 1000,
+                                          "source": "verified", "stale": True})
+
     def test_auto_uses_codex_default_instead_of_anthropic_default(self):
         capability = providers.ProviderCapability.codex_cli(available=True, logged_in=True)
         with patch.object(engine.providers, "probe_codex_cli", return_value=capability), \
@@ -244,6 +292,9 @@ class AIRuntimeTest(unittest.TestCase):
                 self.assertEqual(result.new, 1)
                 self.assertNotIn("secret", result.fallback_reason)
                 self.assertNotIn("sk-test-key", result.fallback_reason)
+                stored = "\n".join(self.conn.iterdump())
+                self.assertNotIn("secret", stored)
+                self.assertNotIn("sk-test-key", stored)
                 if isinstance(failure, TimeoutError):
                     self.assertIn("timeout", result.fallback_reason)
 

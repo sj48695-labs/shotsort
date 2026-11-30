@@ -88,3 +88,29 @@
 - 실제 providers.probe_cli_capabilities도 실행: 기존 timeout 5초의 help/auth 경로에서 두 CLI 모두 available/logged_in/structured_output=true, Codex images=true / Claude images=false, reason 없음. 이것은 설치 기능·인증 확인이며 공급자 분류 성공 증거가 아니다.
 - targeted: `python -m unittest discover -s tests -p 'test_providers.py' -v` 28개 및 `test_cli_provider.py` 7개 통과, skip 0. timeout/미설치/auth 실패 fail-closed, Claude structured_output/result/필수 키, Codex final-output 파일·임시 이미지 정리·read-only/ephemeral, PC 계정 stdin·도구 차단·이미지 거부를 fake runner로 확인. 설치본 계약 불일치 없어 제품 코드 수정 없음.
 - 한계: 실제 이미지 입력·계정 분류 성공·유료 API 호출·macOS native는 미검증. help 지원·로그인 bool·fake 응답 성공을 실제 공급자 성공으로 승격하지 않는다. 실계정 분류는 사용자 별도 실행 후 확인할 외부 검증 조건으로 유지.
+
+## P11 수용 조건 회귀와 증거 정리 (2026-12-01)
+
+- 기준 HEAD `38b6d10` (P10). 제품 소스는 `0a35ff9d2f9618e8cca830c1174039cdf987518b`와 동일하며 P9에 기록한 app.py/cli.py/engine.py/providers.py/model_settings.py SHA256 5개가 모두 일치한다. 이번 변경은 tests/test_ai_runtime.py 및 plan/log뿐이다. 아래 각 행의 코드 SHA는 이 제품 SHA를 공통 적용한다.
+- 보강 범위/호출 관계: 실제 resolve_execution→scan_images→create_provider 경계→임시 SQLite, on_execution preflight. API SDK 대신 FakeAdapter만 사용한다. API 성공 후보에서 CLI 둘 다 불가, 저장 동의 있음/없음, 키 있음/없음의 조합을 검증한다. 새 의존성·제품 옵션·어댑터 통합 없음. 테스트용 합성 키만 사용하며 테스트에서 외부 요청을 하지 않는다.
+- 신규 test_auto_without_cli_requires_consent_and_key_before_api_request: auto에서 동의+키 모두 있어야 선택한 openai API 1회, 그 외 API 0회·로컬 1개 저장. 호출 전에 실제 provider/model/method/전송 여부 통지, 다른 공급자 생성 0회, ScanResult/DB dump에 합성 키 없음.
+- 신규 test_catalog_refresh_after_24_hours_preserves_timestamp_on_failure: 정확히 86400초까지 캐시 조회, 86401초에 갱신 1회 시도, 실패 후 목록·원래 fetched_at·source 유지. 기존 API 실패 통합 테스트에는 DB dump의 합성 인증정보 비노출 단언을 추가.
+- targeted: providers 28 + cli_provider 7(P10), ai_runtime 최초 14/보강 후 16 + cli_ai_contract 8 + app_ai_contract 10 통과, skip 0. 최종 DB 단언도 아래 전체 실행에서 통과.
+
+| # | 이슈 수용 조건 | 현재 증거 | 관측 및 한계 |
+| --- | --- | --- | --- |
+| 1 | 모델명을 몰라도 자동 추천으로 시작 | test_auto_uses_codex_default_instead_of_anthropic_default, test_auto_does_not_pass_api_model_to_codex; P9 11-consent-desktop.png | CLI 모델 None(공급자 기본값)으로 resolver/adapter 생성, UI 자동 추천 보존. 실제 공급자 모델 성공은 미검증. |
+| 2 | 설치·로그인 확인된 CLI만 선택 | test_capability_probe_requires_installed_logged_in_image_and_schema, test_capability_probe_requires_print_schema_json_and_login, test_probes_fail_closed_on_missing_timeout_and_auth_failure; P10 설치 증거 | 실제 설치본 두 CLI help/auth 통과. 미설치/timeout/auth 실패는 fake fixture에서 제외. help 지원은 실제 분류 성공이 아님. |
+| 3 | 실제 공급자·모델·실행 방식 표시 | test_real_scan_resolver_adapter_database_and_preflight_order, test_auto_without_cli_requires_consent_and_key_before_api_request; P9 11-final-desktop.png | 요청 전 상태와 최종 결과 출력, fallback 후 local 상태, 선택 모델 확인. GUI는 동일 소스의 P9 브라우저 증거 재사용. |
+| 4 | CLI 실패 후 미동의 API 이미지 전송 금지 | test_cli_process_contract_through_real_resolver_and_database, test_api_requires_exact_scope_or_explicit_consent_with_real_resolver | Codex/Claude timeout→로컬, 추가 API 없음. 미동의/공급자 변경/이미지 확대 시 원격 0회. 실행 실패 후 유료 API 재시도하지 않음. |
+| 5 | 키 없음·API 실패에도 로컬 유지 | test_auto_without_cli_requires_consent_and_key_before_api_request, test_api_failures_and_group_failure_never_try_another_provider | 키 없음→로컬, 인증/429/네트워크/timeout/그룹 실패→로컬 저장. 다른 유료 공급자 생성 없음. 실제 SDK 요청 대신 fake adapter. |
+| 6 | 목록 실패 시 마지막 정상 목록 | test_catalog_refresh_after_24_hours_preserves_timestamp_on_failure, test_file_database_reopen_preserves_settings_scopes_and_catalog | 24시간 경계, 실패 시 목록/시각/source 보존, DB 재연결 후 공급자·실행별 캐시 격리 통과. 실제 모델 목록 API 미호출. |
+| 7 | CLI 외부 전송 안내 | test_real_scan_resolver_adapter_database_and_preflight_order; P9 11-consent-mobile.png, 11-fallback-mobile.png | fake CLI runner 진입 전 실행 예정/external_transfer=yes 출력 확인. GUI는 동일 소스 P9 외부 전송·timeout 안내 재사용. |
+| 8 | 키·인증정보 비노출 | test_mask_secret_hides_keys_authorization_and_cli_stderr, test_status_output_uses_actual_result_and_masks_secrets, test_error_output_is_not_exposed_and_images_are_rejected, test_approved_direct_settings_restore_without_screen_key; 신규/기존 runtime DB dump 단언 | 합성 Bearer/sk-key/env assignment 마스킹, 직접 설정 키 저장 제외, DB/결과/CLI 출력 비노출 통과. P10 인증 원문은 출력·보존 안 함. Keychain 미구현·직접 입력 키는 메모리 한정. |
+| 9 | 기존 로컬 흐름 유지 | test_local_is_safe_default, test_parser_accepts_new_modes_and_legacy_vendor_shorthands, test_real_scan_resolver_adapter_database_and_preflight_order; 전체 171개 | local-only에서 CLI/API 요청 0회·로컬 DB 저장. 로컬/중복/미리보기/프로젝트/휴지통 회귀 전체 통과. macOS native 창은 미검증. |
+
+- GUI 증거 재사용: P9의 http://127.0.0.1:8725/ 및 최종 모델 확인 :8727/, desktop 1280×900 / mobile 390×844. 당시 빈 상태·로딩·timeout 복구, 동의 취소/승인·이미지 재동의, 직접 설정 취소/재시작 복원, 폐기 모델 취소/승인, Tab 이동·한국어 overflow와 오류 요소 0 기록 및 PNG 7개를 보존. 제품 소스 해시 일치·UI 변경 없음으로 이번에 새 브라우저를 실행하지 않았다. 현재 설치 NiceGUI 렌더링이나 native 검증으로 주장하지 않는다.
+- 최종 전체: `python -m unittest discover -s tests -v` **171개, 실패 0, skip 0**. Python 3.11.10, Pillow 12.3.0, ImageHash 4.3.2. 이 Python에는 NiceGUI/openai/anthropic 미설치; GUI 계약은 AST 실행/문자열 확인, 공급자 요청은 fake이므로 실제 GUI/SDK 실행 검증은 아님. P9 임시 venv 결과(166)와 PR 과거 결과(169)는 현재 개수에 섞지 않는다.
+- CI 표준 compileall(app/cli/engine/lazy_groups/preview_layout/providers/shotsort) 및 추가 model_settings/cli_provider compile, `python cli.py scan --help`, `git diff --check` 통과. 저장소에 별도 typecheck/lint 설정·명령 없음. 전체 테스트 출력은 임시 /private/tmp/shotsort-11-tests.txt에만 두고 이 요약을 영구 증거로 보존.
+- 경계: 실제 계정 분류·유료 API·macOS native는 미검증이며 이슈 전체 완료를 선언하지 않는다. rebase/push/Ready/merge/auto-merge, 브랜치/worktree 정리 없음. simplify·최종 품질 검토·원격/PR/CI SHA 대조는 후속 파이프라인 영역.
+- 실행 제약: 최초 P10 git add/commit은 sandbox의 공유 Git index 쓰기 EPERM으로 실패했다. 승인된 커밋 명령만 권한 확장해 `38b6d10`으로 성공했으며 사용자 파일/브랜치를 정리하지 않았다.
