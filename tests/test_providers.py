@@ -206,7 +206,7 @@ class CodexCliProviderTest(unittest.TestCase):
         def timeout_runner(command, **kwargs):
             raise subprocess.TimeoutExpired(command, kwargs["timeout"], stderr="Bearer abcdef")
         adapter = providers.CodexCliProvider(providers.ProviderConfig("codex"), runner=timeout_runner)
-        with self.assertRaisesRegex(providers.ExecutionTimeout, "Bearer \\*\\*\\*"):
+        with self.assertRaisesRegex(providers.ExecutionTimeout, "실행 시간이 초과"):
             adapter.generate_json(system="s", prompt="p", schema={"type": "object"})
 
         def malformed_runner(command, **kwargs):
@@ -296,6 +296,28 @@ class ClaudeCliProviderTest(unittest.TestCase):
 
 
 class ProviderCallTest(unittest.TestCase):
+    def test_cli_diagnostics_never_expose_unrecognized_credentials_or_input(self):
+        diagnostic = "공급자별_인증값 또는 사용자의 입력 내용"
+        for name, adapter_type, probe in (
+            ("codex", providers.CodexCliProvider, providers.probe_codex_cli),
+            ("claude", providers.ClaudeCliProvider, providers.probe_claude_cli),
+        ):
+            for failure in (SimpleNamespace(returncode=1, stdout=diagnostic, stderr=diagnostic),
+                            SimpleNamespace(returncode=0, stdout="잘못된 JSON", stderr=diagnostic),
+                            subprocess.TimeoutExpired("cli", 5, stderr=diagnostic),
+                            OSError(diagnostic)):
+                with self.subTest(name=name, failure=type(failure).__name__):
+                    def runner(*args, **kwargs):
+                        if isinstance(failure, Exception):
+                            raise failure
+                        return failure
+                    capability = probe(runner=runner)
+                    self.assertNotIn(diagnostic, capability.reason or "")
+                    adapter = adapter_type(providers.ProviderConfig(name), runner=runner)
+                    with self.assertRaises(providers.ProviderError) as raised:
+                        adapter.generate_json(system="분류", prompt="입력", schema={"type": "object"})
+                    self.assertNotIn(diagnostic, str(raised.exception))
+
     def test_api_model_list_returns_sorted_ids(self):
         client = SimpleNamespace(models=SimpleNamespace(
             list=lambda: SimpleNamespace(data=[SimpleNamespace(id="z"), SimpleNamespace(id="a")])

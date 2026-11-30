@@ -786,7 +786,7 @@ def classify_with_provider(
             descriptions.append(line)
         prompt += ("\n\n저장된 프로젝트 후보입니다. 근거가 맞을 때 project를 정확한 "
                    "프로젝트명으로 반환하세요:\n" + "\n".join(descriptions))
-    return adapter.generate_json(
+    tag = adapter.generate_json(
         system=PER_IMAGE_SYSTEM,
         prompt=prompt,
         schema=PER_IMAGE_SCHEMA,
@@ -794,6 +794,14 @@ def classify_with_provider(
         image_media_type=media or "image/jpeg",
         max_tokens=600,
     )
+    if (not isinstance(tag, dict)
+            or any(not isinstance(tag.get(key), str) for key in ("project", "kind", "summary"))
+            or tag["kind"] not in PER_IMAGE_SCHEMA["properties"]["kind"]["enum"]
+            or type(tag.get("deletable")) is not bool
+            or type(tag.get("confidence")) not in (int, float)
+            or not 0 <= tag["confidence"] <= 1):
+        raise providers.StructuredOutputError("분류 응답의 항목이나 값이 올바르지 않습니다")
+    return tag
 
 
 def _downscaled_b64(path: Path, max_edge: int = 1024):
@@ -1289,7 +1297,7 @@ def scan_images(
     except Exception as error:
         # SDK 미설치·잘못된 인증 설정처럼 요청 전 초기화가 실패한 경우에도
         # 외부 분석 불가가 전체 스캔 실패로 이어지면 안 된다.
-        reason = providers.mask_secret(f"{classify_provider_error(error)}: {error}")
+        reason = provider_error_message(error)
         adapter = None
         remote = False
         res.used_llm = False
@@ -1330,8 +1338,7 @@ def scan_images(
             if remote:
                 # A failed CLI/API request never selects another paid provider.
                 # Re-run this item locally and keep the reason visible to callers.
-                reason = classify_provider_error(e)
-                res.fallback_reason = providers.mask_secret(f"{reason}: {e}")
+                res.fallback_reason = provider_error_message(e)
                 res.actual_provider = "local"
                 res.actual_method = providers.ExecutionMethod.LOCAL
                 res.actual_mode = providers.ExecutionMethod.LOCAL.value
@@ -1378,8 +1385,7 @@ def scan_images(
             )
         except Exception as e:
             if remote:
-                res.fallback_reason = providers.mask_secret(
-                    f"{classify_provider_error(e)}: {e}")
+                res.fallback_reason = provider_error_message(e)
                 res.actual_provider = "local"
                 res.actual_method = providers.ExecutionMethod.LOCAL
                 res.actual_mode = providers.ExecutionMethod.LOCAL.value
@@ -1415,6 +1421,21 @@ def classify_provider_error(error: Exception) -> str:
     if isinstance(error, providers.CapabilityError):
         return "capability"
     return "provider_error"
+
+
+def provider_error_message(error: Exception) -> str:
+    """외부 오류 원문에는 인증값과 입력 내용이 포함될 수 있어 종류만 안내한다."""
+    category = classify_provider_error(error)
+    messages = {
+        "timeout": "응답 시간이 초과되었습니다",
+        "authentication": "인증에 실패했습니다. 로그인 또는 API 키 설정을 확인하세요",
+        "rate_limit": "사용 한도를 초과했습니다",
+        "network": "네트워크 연결을 확인하세요",
+        "structured_output": "분류 응답 형식이 올바르지 않습니다",
+        "capability": "필요한 CLI 기능을 사용할 수 없습니다",
+        "provider_error": "외부 분석을 실행하지 못했습니다",
+    }
+    return f"{category}: {messages[category]}"
 
 
 def consolidate_all(

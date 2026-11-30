@@ -238,11 +238,10 @@ def probe_codex_cli(*, runner: Any = subprocess.run) -> ProviderCapability:
         return ProviderCapability.codex_cli(available=False, reason="Codex CLI가 설치되지 않았습니다")
     except subprocess.TimeoutExpired:
         return ProviderCapability.codex_cli(available=True, reason="Codex CLI 기능 확인 시간이 초과되었습니다")
-    except OSError as exc:
-        return ProviderCapability.codex_cli(available=False, reason=mask_secret(exc))
+    except OSError:
+        return ProviderCapability.codex_cli(available=False, reason="Codex CLI를 실행하지 못했습니다")
     if help_result.returncode != 0:
-        detail = mask_secret(help_result.stderr or help_result.stdout)
-        return ProviderCapability.codex_cli(available=True, reason=detail or "Codex CLI 기능을 확인할 수 없습니다")
+        return ProviderCapability.codex_cli(available=True, reason="Codex CLI 기능을 확인할 수 없습니다")
     help_text = f"{help_result.stdout}\n{help_result.stderr}"
     missing = []
     if "--image" not in help_text:
@@ -261,11 +260,10 @@ def probe_codex_cli(*, runner: Any = subprocess.run) -> ProviderCapability:
                         text=True, timeout=5, check=False)
     except subprocess.TimeoutExpired:
         return ProviderCapability.codex_cli(available=True, reason="Codex CLI 로그인 확인 시간이 초과되었습니다")
-    except OSError as exc:
-        return ProviderCapability.codex_cli(available=True, reason=mask_secret(exc))
+    except OSError:
+        return ProviderCapability.codex_cli(available=True, reason="Codex CLI 로그인 상태를 확인하지 못했습니다")
     if result.returncode != 0:
-        detail = mask_secret(result.stderr or result.stdout)
-        return ProviderCapability.codex_cli(available=True, reason=detail or "Codex CLI에 로그인하지 않았습니다")
+        return ProviderCapability.codex_cli(available=True, reason="Codex CLI에 로그인하지 않았습니다")
     return ProviderCapability.codex_cli(available=True, logged_in=True)
 
 
@@ -283,11 +281,10 @@ def probe_claude_cli(*, runner: Any = subprocess.run) -> ProviderCapability:
         return ProviderCapability.claude_cli(available=False, reason="Claude CLI가 설치되지 않았습니다")
     except subprocess.TimeoutExpired:
         return ProviderCapability.claude_cli(available=True, reason="Claude CLI 기능 확인 시간이 초과되었습니다")
-    except OSError as exc:
-        return ProviderCapability.claude_cli(available=False, reason=mask_secret(exc))
+    except OSError:
+        return ProviderCapability.claude_cli(available=False, reason="Claude CLI를 실행하지 못했습니다")
     if help_result.returncode != 0:
-        detail = mask_secret(help_result.stderr or help_result.stdout)
-        return ProviderCapability.claude_cli(available=True, reason=detail or "Claude CLI 기능을 확인할 수 없습니다")
+        return ProviderCapability.claude_cli(available=True, reason="Claude CLI 기능을 확인할 수 없습니다")
     help_text = f"{help_result.stdout}\n{help_result.stderr}"
     missing = [flag for flag in ("-p", "--json-schema", "--output-format") if flag not in help_text]
     if missing:
@@ -300,11 +297,10 @@ def probe_claude_cli(*, runner: Any = subprocess.run) -> ProviderCapability:
                         timeout=5, check=False)
     except subprocess.TimeoutExpired:
         return ProviderCapability.claude_cli(available=True, reason="Claude CLI 로그인 확인 시간이 초과되었습니다")
-    except OSError as exc:
-        return ProviderCapability.claude_cli(available=True, reason=mask_secret(exc))
+    except OSError:
+        return ProviderCapability.claude_cli(available=True, reason="Claude CLI 로그인 상태를 확인하지 못했습니다")
     if result.returncode != 0:
-        detail = mask_secret(result.stderr or result.stdout)
-        return ProviderCapability.claude_cli(available=True, reason=detail or "Claude CLI에 로그인하지 않았습니다")
+        return ProviderCapability.claude_cli(available=True, reason="Claude CLI에 로그인하지 않았습니다")
     try:
         logged_in = json.loads(result.stdout).get("loggedIn") is True
     except (TypeError, ValueError, AttributeError):
@@ -470,21 +466,17 @@ class CodexCliProvider(StructuredProvider):
             except FileNotFoundError as exc:
                 raise CapabilityError("Codex CLI가 설치되지 않았습니다") from exc
             except subprocess.TimeoutExpired as exc:
-                detail = mask_secret(getattr(exc, "stderr", ""))
-                suffix = f": {detail}" if detail else ""
-                raise ExecutionTimeout(f"Codex CLI 실행 시간이 초과되었습니다{suffix}") from exc
+                raise ExecutionTimeout("Codex CLI 실행 시간이 초과되었습니다") from exc
             except OSError as exc:
-                raise ProviderError(mask_secret(exc)) from exc
+                raise ProviderError("Codex CLI를 실행하지 못했습니다") from exc
             if result.returncode != 0:
-                detail = mask_secret(result.stderr or result.stdout)
+                detail = result.stderr or result.stdout
                 error_type = AuthenticationError if "login" in detail.lower() else ProviderError
-                raise error_type(f"Codex CLI 실행에 실패했습니다: {detail or 'unknown error'}")
+                raise error_type("Codex CLI 실행에 실패했습니다. 로그인·사용 한도·모델명을 확인하세요")
             try:
                 parsed = json.loads(Path(output_path).read_text())
             except (OSError, TypeError, json.JSONDecodeError) as exc:
-                detail = mask_secret(result.stderr)
-                suffix = f": {detail}" if detail else ""
-                raise StructuredOutputError(f"Codex CLI가 구조화된 JSON을 반환하지 않았습니다{suffix}") from exc
+                raise StructuredOutputError("Codex CLI가 구조화된 JSON을 반환하지 않았습니다") from exc
             if not isinstance(parsed, dict) or not all(key in parsed for key in schema.get("required", ())):
                 raise StructuredOutputError("Codex CLI 결과 JSON에 필수 항목이 없습니다")
             return parsed
@@ -524,15 +516,13 @@ class ClaudeCliProvider(StructuredProvider):
         except FileNotFoundError as exc:
             raise CapabilityError("Claude CLI가 설치되지 않았습니다") from exc
         except subprocess.TimeoutExpired as exc:
-            detail = mask_secret(getattr(exc, "stderr", ""))
-            suffix = f": {detail}" if detail else ""
-            raise ExecutionTimeout(f"Claude CLI 실행 시간이 초과되었습니다{suffix}") from exc
+            raise ExecutionTimeout("Claude CLI 실행 시간이 초과되었습니다") from exc
         except OSError as exc:
-            raise ProviderError(mask_secret(exc)) from exc
+            raise ProviderError("Claude CLI를 실행하지 못했습니다") from exc
         if result.returncode != 0:
-            detail = mask_secret(result.stderr or result.stdout)
+            detail = result.stderr or result.stdout
             error_type = AuthenticationError if "auth" in detail.lower() or "login" in detail.lower() else ProviderError
-            raise error_type(f"Claude CLI 실행에 실패했습니다: {detail or 'unknown error'}")
+            raise error_type("Claude CLI 실행에 실패했습니다. 로그인·사용 한도·모델명을 확인하세요")
         try:
             parsed = json.loads(result.stdout)
             if not isinstance(parsed, dict) or parsed.get("is_error"):
@@ -542,9 +532,7 @@ class ClaudeCliProvider(StructuredProvider):
             elif isinstance(parsed.get("result"), str):
                 parsed = json.loads(parsed["result"])
         except (TypeError, ValueError) as exc:
-            detail = mask_secret(result.stderr)
-            suffix = f": {detail}" if detail else ""
-            raise StructuredOutputError(f"Claude CLI가 구조화된 JSON을 반환하지 않았습니다{suffix}") from exc
+            raise StructuredOutputError("Claude CLI가 구조화된 JSON을 반환하지 않았습니다") from exc
         if not isinstance(parsed, dict) or not all(key in parsed for key in schema.get("required", ())):
             raise StructuredOutputError("Claude CLI 결과 JSON에 필수 항목이 없습니다")
         return parsed

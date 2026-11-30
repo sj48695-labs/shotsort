@@ -114,3 +114,26 @@
 - CI 표준 compileall(app/cli/engine/lazy_groups/preview_layout/providers/shotsort) 및 추가 model_settings/cli_provider compile, `python cli.py scan --help`, `git diff --check` 통과. 저장소에 별도 typecheck/lint 설정·명령 없음. 전체 테스트 출력은 임시 /private/tmp/shotsort-11-tests.txt에만 두고 이 요약을 영구 증거로 보존.
 - 경계: 실제 계정 분류·유료 API·macOS native는 미검증이며 이슈 전체 완료를 선언하지 않는다. rebase/push/Ready/merge/auto-merge, 브랜치/worktree 정리 없음. simplify·최종 품질 검토·원격/PR/CI SHA 대조는 후속 파이프라인 영역.
 - 실행 제약: 최초 P10 git add/commit은 sandbox의 공유 Git index 쓰기 EPERM으로 실패했다. 승인된 커밋 명령만 권한 확장해 `38b6d10`으로 성공했으며 사용자 파일/브랜치를 정리하지 않았다.
+
+## 이슈 #11 브랜치 코드 리뷰 및 수정 (2026-12-01)
+
+- 검토 기준: 현재 브랜치와 origin/main의 변경분, 플랜의 최신 요구·최종 완료 조건, 이슈 본문. 플랜에 별도 `## Spec` 또는 S 번호가 없어 기존 P11 수용 조건 1~9를 아래 S1~S9에 대응시켰다. 개인 Mac에서 사용하는 단일 사용자 앱 기준으로 검토했다.
+- P1 수정: 외부 분류 응답의 키만 검사해 `confidence="잘못된 값"`, `project=[]`, `deletable="false"`가 DB 저장 단계에서 스캔을 중단시켰다. `engine.classify_with_provider`에서 문자열·종류·불리언·확신도 자료형 및 0~1 범위를 확인해 기존 로컬 복구 경계 안에서 거부한다. NaN·불리언 확신도도 거부한다.
+- P1 수정: 알려진 키 정규식과 일치하지 않는 인증값·입력 내용이 CLI 진단 원문과 SDK 예외를 통해 실행 상태에 노출될 수 있었다. `providers`의 감지·실행 실패는 고정 안내를 사용하고 `engine.provider_error_message`는 오류 종류별 한국어 안내만 전달한다. 초기화·분류·그룹 정리의 세 경로가 같은 함수를 사용한다.
+- 변경 도달 범위: `classify_with_provider`의 호출자 `scan_images`, `provider_error_message`를 사용하는 세 원격 실패 경계, CLI 감지/어댑터의 공개 오류, 관련 공급자·엔진 회귀 테스트. GUI/CLI는 기존 상태 전달 경로를 유지하며 화면 구조·스타일·설정·의존성·API 요청 정책을 추가하지 않았다.
+- 신규 회귀가 수정 전 실패함을 확인했다. 수정 후 providers 29 + ai_runtime 18 + cli_provider 7 + cli_ai_contract 8 + app_ai_contract 10 = **72개 통과, 건너뜀 0**. 변경 Python 파일 4개 구문 검사와 `git diff --check`도 통과했다. 전체 테스트는 재실행하지 않았다.
+
+| 수용 조건 | 판정 및 근거 |
+| --- | --- |
+| S1 | 충족 — `providers.resolve_execution`의 CLI 기본 모델 선택; `test_auto_does_not_pass_api_model_to_codex`, `test_auto_uses_codex_default_instead_of_anthropic_default`. |
+| S2 | 충족 — `providers.probe_codex_cli`/`probe_claude_cli`; 설치·인증·기능·시간 초과 테스트 및 기존 P10 설치본 증거. 실제 계정 분류 성공은 미검증. |
+| S3 | 충족 — `engine.scan_images`의 실행 전 통지와 `cli._print_execution_status`; `test_real_scan_resolver_adapter_database_and_preflight_order`, GUI 상태 계약 테스트. |
+| S4 | 충족 — `providers.resolve_execution`의 동의 확인과 `engine.scan_images`의 로컬 복구; `test_api_requires_exact_scope_or_explicit_consent_with_real_resolver`, CLI 시간 초과 통합 테스트. |
+| S5 | 충족 — 키 없음·인증·한도·네트워크 실패 시 로컬 복구, 다른 공급자 재시도 없음; `test_auto_without_cli_requires_consent_and_key_before_api_request`, `test_api_failures_and_group_failure_never_try_another_provider`, 신규 잘못된 응답 복구 테스트. |
+| S6 | 충족 — `engine.refresh_model_catalog`; 24시간 경계·실패 후 목록/시각 보존 및 DB 재연결 테스트. |
+| S7 | 충족 — CLI의 외부 전송 여부를 요청 전 통지; CLI 실제 resolver 통합 테스트 및 기존 P9 브라우저 증거. |
+| S8 | 충족 — 진단 원문 제거와 비밀 제외 설정 저장; 신규 `test_remote_diagnostics_never_expose_arbitrary_secrets`, `test_cli_diagnostics_never_expose_unrecognized_credentials_or_input` 및 기존 마스킹·키 복원 제외 테스트. |
+| S9 | 충족 — 기존 local 모드와 공급자 단축값 유지; `test_local_is_safe_default`, CLI 파서·resolver 통합 테스트. |
+
+- 디자인: ui-design 기존 디자인 유지 방식으로 기존 app.py/model_settings.py와 P9 증거를 대조했다. 비개발자가 전송 범위를 확인한 뒤 분석을 시작하는 흐름을 유지했다. 이번에는 화면 파일을 수정하지 않았고 브라우저·390px·키보드 검증을 새로 실행하지 않았다.
+- 한계: 실제 계정의 Codex 이미지/Claude OCR 분류·유료 API 호출·모델 목록 API·macOS 네이티브 창은 새로 검증하지 않았다. 모의 실행과 계약 테스트 통과를 실제 공급자 성공으로 간주하지 않는다. Keychain 미구현은 기존 플랜 범위대로 유지한다. 외부 검증 완료나 이슈 전체 완료를 선언하지 않는다.

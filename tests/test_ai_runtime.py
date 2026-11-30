@@ -86,6 +86,44 @@ class AIRuntimeTest(unittest.TestCase):
         self.assertTrue(result.external_transfer)
         self.assertEqual(result.new, 1)
 
+    def test_invalid_remote_values_recover_locally_before_database_write(self):
+        for field, value in (("confidence", "잘못된 값"), ("confidence", float("nan")),
+                             ("confidence", True), ("confidence", 2),
+                             ("project", []), ("kind", "알 수 없는 종류"),
+                             ("summary", None), ("deletable", "false")):
+            with self.subTest(field=field, value=value):
+                self.conn.execute("DELETE FROM images")
+                tag = FakeAdapter().generate_json()
+                tag[field] = value
+                adapter = FakeAdapter()
+                adapter.generate_json = lambda **kwargs: tag
+                result = self.scan_with(self.plan(providers.ExecutionMethod.API, "openai"), adapter)
+                self.assertEqual(result.actual_provider, "local")
+                self.assertIn("structured_output", result.fallback_reason)
+                self.assertEqual(result.new, 1)
+                self.assertEqual(self.conn.execute("SELECT confidence FROM images").fetchone()[0], .4)
+
+    def test_remote_diagnostics_never_expose_arbitrary_secrets(self):
+        secret = "공급자별_형식이_다른_인증값"
+        failure = RuntimeError(f"401 인증 거부: {secret}")
+        for stage in ("초기화", "분류", "그룹"):
+            with self.subTest(stage=stage):
+                self.conn.execute("DELETE FROM images")
+                adapter = FakeAdapter(failure if stage == "분류" else None)
+                if stage == "그룹":
+                    tag = FakeAdapter().generate_json()
+                    adapter.generate_json = unittest.mock.Mock(side_effect=[tag, failure])
+                with patch.object(providers, "create_provider", side_effect=failure if stage == "초기화" else None,
+                                  return_value=adapter), \
+                     patch.object(providers, "resolve_execution",
+                                  return_value=self.plan(providers.ExecutionMethod.API, "openai")), \
+                     patch.object(engine, "ocr", return_value="text"):
+                    result = engine.scan_images(self.root, provider="openai", model="model", api_consent=True)
+                self.assertEqual(result.actual_provider, "local")
+                self.assertIn("authentication", result.fallback_reason)
+                self.assertNotIn(secret, str(result))
+                self.assertNotIn(secret, "\n".join(self.conn.iterdump()))
+
     def test_auto_without_cli_requires_consent_and_key_before_api_request(self):
         unavailable = providers.ProviderCapability(available=False)
         for consent, key in ((True, "sk-synthetic-secret"),
