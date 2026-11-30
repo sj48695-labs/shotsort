@@ -78,3 +78,13 @@
 - 최신 댓글의 실제 지원 증거와 수용 조건별 대조 요구를 P10/P11로 추가. 이미 해결된 코드 간극과 긴 완료 phase 작업 지시는 제거하고 이력은 기존 log 그대로 보존했다.
 - ui-design match mode: 기존 app.py/model_settings.py 및 landing CSS 확인. ponytail 적용, 신규 추출·의존성·기능은 제외. 자체 검토 2회: 요구/증거 경계, 완료 번호와 커밋, 파일 5개 이내, 정확한 심볼·선례·검증 명령, 실패 시 새 phase, 권한 경계 확인.
 - plan/log 문서만 커밋한다. 구현·rebase·push·Ready·merge·auto-merge·브랜치/worktree 정리는 수행하지 않는다.
+
+## P10 설치 CLI 지원 증거 (2026-12-01)
+
+- 검증 기준 코드: `38aaa3f` (제품 소스는 `0a35ff9`와 동일). 현재 worktree만 사용. 설치·로그인 자동화 및 분류 요청 없음.
+- Codex 경로 `/Users/sujeong/.bun/bin/codex`, `codex --version`: `codex-cli 0.171.0` (exit 0). `codex exec --help` exit 0; 기존 CodexCliProvider의 `--image`, `--output-schema`, `--output-last-message`, `--sandbox`(read-only), `--ephemeral`, `--skip-git-repo-check`, `--model` 지원 확인. PC 계정 CLIProvider의 추가 `--ignore-user-config`, `--ignore-rules`, `--config`, `--disable`도 help에 있음. stdin/최종 파일 응답 동작은 아래 fake subprocess 테스트 증거로 한정.
+- Claude 경로 `/Users/sujeong/.local/bin/claude`, `claude --version`: `2.1.332 (Claude Code)` (exit 0). `claude --help` exit 0; `--print`/`-p`, `--json-schema`, `--output-format`, `--tools`, `--no-session-persistence`, `--model` 지원. PC 계정의 `--safe-mode`, `--system-prompt`, `--strict-mcp-config`, `--mcp-config`, `--setting-sources`도 help에 있음. Claude 이미지는 계속 제외하며 PC 계정 연결은 두 CLI 모두 텍스트만 허용.
+- 인증: 임시 cwd에서 CLIProvider의 cli_environment(API 키 override 제거)를 적용한 `codex login status`, `claude auth status --json` 모두 exit 0 / logged_in=true. 각 subprocess timeout 15초. stdout/stderr 원문·계정 식별자·환경변수 값은 출력/저장하지 않고 bool만 추출했다.
+- 실제 providers.probe_cli_capabilities도 실행: 기존 timeout 5초의 help/auth 경로에서 두 CLI 모두 available/logged_in/structured_output=true, Codex images=true / Claude images=false, reason 없음. 이것은 설치 기능·인증 확인이며 공급자 분류 성공 증거가 아니다.
+- targeted: `python -m unittest discover -s tests -p 'test_providers.py' -v` 28개 및 `test_cli_provider.py` 7개 통과, skip 0. timeout/미설치/auth 실패 fail-closed, Claude structured_output/result/필수 키, Codex final-output 파일·임시 이미지 정리·read-only/ephemeral, PC 계정 stdin·도구 차단·이미지 거부를 fake runner로 확인. 설치본 계약 불일치 없어 제품 코드 수정 없음.
+- 한계: 실제 이미지 입력·계정 분류 성공·유료 API 호출·macOS native는 미검증. help 지원·로그인 bool·fake 응답 성공을 실제 공급자 성공으로 승격하지 않는다. 실계정 분류는 사용자 별도 실행 후 확인할 외부 검증 조건으로 유지.

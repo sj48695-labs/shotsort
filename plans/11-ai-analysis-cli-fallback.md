@@ -2,7 +2,7 @@
 
 - 플랜식별자: `EEA656FF` (기존 계획 계승).
 - 출처: [이슈 #11 본문·전체 댓글](https://github.com/sj48695-labs/shotsort/issues/11), 특히 [2026-12-01 PM 지침](https://github.com/sj48695-labs/shotsort/issues/11#issuecomment-7284915934), 사용자 PM 지침.
-- 재검토 완료: **P1~P9 완료 보존 / P10~P11 미완료**.
+- 재검토 완료: **P1~P9 완료 보존 / P10 완료 / P11 미완료**.
 - 판단 근거: 최신 댓글은 기존 구현 재작성이 아니라 실제 CLI 지원 증거와 수용 조건 대조를 요구한다. 기존 코드와 브라우저 증거의 소스 해시가 일치하므로 완료 phase를 재개하지 않고 증거 갱신만 추가한다.
 - 기준 코드: `0a35ff9d2f9618e8cca830c1174039cdf987518b`; local HEAD/origin 추적 ref/[Draft PR #13](https://github.com/sj48695-labs/shotsort/pull/13) head 일치. 원격 브랜치는 후속 단계에서 다시 조회한다.
 - 기존 `11-ai-analysis-cli-fallback` 브랜치·현재 worktree만 사용한다. 실행·검증·실패 기록은 [옆 기록 파일](11-ai-analysis-cli-fallback.log.md)에 보존하며 기본 설계 입력으로 읽지 않는다.
@@ -73,7 +73,7 @@
 - 현재 보존 커밋 `0a35ff9`. 실제 resolver/engine+fake subprocess/SDK 통합, desktop/390px 브라우저 증거 유지.
 - 과거 실행 실패와 대체 검증 경로는 옆 기록에 보존한다. 새 실행 시 실패 원인을 확인해 다른 경로를 택하며, 과거 실패를 현재 불가 판정의 근거로 삼지 않는다.
 
-### Phase 10 — 설치 CLI 지원 증거 갱신 (미완료)
+### Phase 10 (완료) — 설치 CLI 지원 증거 갱신
 
 - 관심사: 비용 없는 설치본 계약 확인. 의존: 완료 P6. 예상 4개 파일 이내.
 - 기본 변경: 이 plan의 완료 마커, `plans/11-ai-analysis-cli-fallback.log.md`. 설치본 불일치가 재현될 때만 `providers.py`, `tests/test_providers.py` 최소 fixup.
